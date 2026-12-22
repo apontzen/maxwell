@@ -10,6 +10,9 @@ import { generate_potential_contours_at_levels } from './maxwell/out/maxwell.js'
 import { drawGaussianSurfaceCrossings } from './gaussian_surface.js';
 import { electricFieldLines, magneticFieldLines, potentialContours } from './fieldlines2d.js';
 
+const ARROW_LENGTH = 8; // px
+
+/** An arrowhead with its tip at the given position. */
 export function drawDirectionArrow(x_position, y_position, u, v, ctx, color) {
     ctx.save();
     if (color !== undefined) ctx.strokeStyle = color;
@@ -17,9 +20,9 @@ export function drawDirectionArrow(x_position, y_position, u, v, ctx, color) {
     ctx.translate(x_position, y_position);
     ctx.rotate(Math.atan2(v, u));
     ctx.beginPath();
-    ctx.moveTo(-8, -5);
+    ctx.moveTo(-ARROW_LENGTH, -5);
     ctx.lineTo(0, 0);
-    ctx.lineTo(-8, 5);
+    ctx.lineTo(-ARROW_LENGTH, 5);
     ctx.stroke();
     ctx.restore();
 }
@@ -182,10 +185,24 @@ function drawArrows(ctx, model, candidates, color, memoryKey = null) {
         if (model.sources.some(s => Math.hypot(p[0] - s.x, p[1] - s.y) < MIN_ARROW_DISTANCE_FROM_SOURCE)) continue;
         if (placed.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < MIN_ARROW_SEPARATION)) continue;
         placed.push(p);
-        const { u, v } = model.fieldAt(p[0], p[1]);
-        drawDirectionArrow(p[0], p[1], u, v, ctx, color);
+        drawCentredArrow(ctx, model, p, color);
     }
     if (memoryKey) previousArrows.set(memoryKey, placed);
+}
+
+/**
+ * Draw an arrowhead centred on the point p of a field line, so that arrows pointing opposite ways on
+ * neighbouring lines (e.g. either side of a wire) look level. The tip is half an arrow's length further
+ * along the line (a midpoint step along the field), so it stays on the line where that is curved.
+ */
+function drawCentredArrow(ctx, model, p, color) {
+    const step = (q, h) => {
+        const { u, v } = model.fieldAt(q[0], q[1]);
+        const f = h / (Math.hypot(u, v) || 1);
+        return [p[0] + f * u, p[1] + f * v];
+    };
+    const tip = step(step(p, ARROW_LENGTH / 4), ARROW_LENGTH / 2);
+    drawDirectionArrow(tip[0], tip[1], tip[0] - p[0], tip[1] - p[1], ctx, color);
 }
 
 function crossings(ctx, model, points, closed, gaussianSurfacePoints) {
