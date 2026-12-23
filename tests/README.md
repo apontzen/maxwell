@@ -151,6 +151,8 @@ solvers); see [issue #3](https://github.com/apontzen/maxwell/issues/3). Their ge
   vacuum (free-space boundary conditions, `maxwell/src/freespace.rs`) away from the charges, and
   the free-space Poisson solve is exact on the grid; and the causal choice of field lines: psi outside the light cone of
   a spinning dipole is unchanged, and settled lines match the static ones.
+- `fieldline-arrows.spec.js` checks that direction arrows move smoothly, without judder, as a dipole is
+  rotated.
 - `solvers.spec.js` checks the solver registry (`solvers.js`): which model is used in
   each mode, the deprecated alias, and that forces and fields come from the same 2D model.
 - `dipoles.spec.js` unit-tests the pairing of charges into dipoles (`dipoles.js`): greedily, each

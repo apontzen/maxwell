@@ -10,6 +10,9 @@ import { generate_potential_contours_at_levels } from './maxwell/out/maxwell.js'
 import { drawGaussianSurfaceCrossings } from './gaussian_surface.js';
 import { electricFieldLines, magneticFieldLines, potentialContours } from './fieldlines2d.js';
 
+const ARROW_LENGTH = 8; // px
+
+/** An arrowhead with its tip at the given position. */
 export function drawDirectionArrow(x_position, y_position, u, v, ctx, color) {
     ctx.save();
     if (color !== undefined) ctx.strokeStyle = color;
@@ -17,9 +20,9 @@ export function drawDirectionArrow(x_position, y_position, u, v, ctx, color) {
     ctx.translate(x_position, y_position);
     ctx.rotate(Math.atan2(v, u));
     ctx.beginPath();
-    ctx.moveTo(-8, -5);
+    ctx.moveTo(-ARROW_LENGTH, -5);
     ctx.lineTo(0, 0);
-    ctx.lineTo(-8, 5);
+    ctx.lineTo(-ARROW_LENGTH, 5);
     ctx.stroke();
     ctx.restore();
 }
@@ -33,20 +36,65 @@ function strokePolyline(ctx, points, closed = false) {
     ctx.stroke();
 }
 
-/** Maximal runs of consecutive points inside the canvas. */
-function visibleRuns(points, rect) {
+const isInside = (p, rect) => p[0] >= 0 && p[1] >= 0 && p[0] <= rect.width && p[1] <= rect.height;
+
+/** Where the segment from p (inside the canvas) to q (outside) crosses the edge. */
+function edgePoint(p, q, rect) {
+    let t = 1;
+    [rect.width, rect.height].forEach((size, k) => {
+        if (q[k] < 0) t = Math.min(t, p[k] / (p[k] - q[k]));
+        if (q[k] > size) t = Math.min(t, (size - p[k]) / (q[k] - p[k]));
+    });
+    return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+}
+
+/**
+ * The stretches of a polyline inside the canvas, cut exactly at its edge: the vertices slide along
+ * the line as charges are dragged, so stretches ending at a vertex would change length in jumps.
+ * (A closed polyline must have a point outside.)
+ */
+function visibleRuns(points, closed, rect) {
+    if (closed) {
+        // start outside, so that no stretch is split where the tracing of the loop happened to start
+        const k = points.findIndex(p => !isInside(p, rect));
+        points = [...points.slice(k), ...points.slice(0, k + 1)];
+    }
     const runs = [];
     let run = null;
-    for (const p of points) {
-        const inside = p[0] >= 0 && p[1] >= 0 && p[0] <= rect.width && p[1] <= rect.height;
-        if (inside) {
-            if (!run) { run = []; runs.push(run); }
+    points.forEach((p, i) => {
+        const prev = points[i - 1];
+        if (isInside(p, rect)) {
+            if (!run) { run = prev ? [edgePoint(p, prev, rect)] : []; runs.push(run); }
             run.push(p);
-        } else {
+        } else if (run) {
+            run.push(edgePoint(prev, p, rect));
             run = null;
         }
-    }
+    });
     return runs.filter(r => r.length > 1);
+}
+
+/**
+ * The leftmost (side = -1) or rightmost (side = 1) point of a closed field line. The vertices slide
+ * along the line as charges are dragged, so this is not the extreme vertex but the point beside it
+ * where the field is vertical (its direction interpolated linearly between vertices).
+ */
+function extremePoint(points, side, fieldAt) {
+    const n = points.length;
+    let i = 0;
+    for (let k = 1; k < n; k++) if (side * points[k][0] > side * points[i][0]) i = k;
+    const p = points[i];
+    // angle of the field from the vertical, in (-pi/2, pi/2]
+    const tilt = ([x, y]) => { const { u, v } = fieldAt(x, y); return v === 0 ? Math.PI / 2 : Math.atan(u / v); };
+    const a = tilt(p);
+    for (const q of [points[(i + n - 1) % n], points[(i + 1) % n]]) {
+        const b = tilt(q);
+        if (a * b < 0) {
+            const t = a / (a - b);
+            return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+        }
+    }
+    return p;
 }
 
 /** The point half-way along a polyline, measured by arc length. */
@@ -80,18 +128,15 @@ function pathLength(points) {
  * move continuously as charges are dragged. Each candidate is weighted by the length of the
  * stretch it belongs to.
  */
-function arrowCandidates(points, closed, rect) {
-    const runs = visibleRuns(points, rect);
-    if (closed && runs.length === 1 && runs[0].length === points.length) {
-        let left = points[0], right = points[0];
-        for (const p of points) {
-            if (p[0] < left[0]) left = p;
-            if (p[0] > right[0]) right = p;
-        }
-        const weight = pathLength(points);
-        return [{ p: left, weight, run: points, closed: true }, { p: right, weight, run: points, closed: true }];
+function arrowCandidates({ points, closed, level }, rect, fieldAt) {
+    if (closed && points.every(p => isInside(p, rect))) {
+        // Loops around opposite currents can have equal lengths by symmetry: favour one sign slightly,
+        // so that rounding doesn't decide, frame by frame, whose arrow is kept where they crowd
+        const weight = pathLength(points) * (level > 0 ? 1.01 : 1);
+        return [-1, 1].map(side => ({ p: extremePoint(points, side, fieldAt), weight, run: points, closed: true }));
     }
-    return runs.map(run => ({ p: arcLengthMidpoint(run), weight: pathLength(run), run, closed: false }));
+    return visibleRuns(points, closed, rect)
+        .map(run => ({ p: arcLengthMidpoint(run), weight: pathLength(run), run, closed: false }));
 }
 
 /** The point of a polyline closest to q, its distance, and its arc length from either end. */
@@ -140,10 +185,24 @@ function drawArrows(ctx, model, candidates, color, memoryKey = null) {
         if (model.sources.some(s => Math.hypot(p[0] - s.x, p[1] - s.y) < MIN_ARROW_DISTANCE_FROM_SOURCE)) continue;
         if (placed.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < MIN_ARROW_SEPARATION)) continue;
         placed.push(p);
-        const { u, v } = model.fieldAt(p[0], p[1]);
-        drawDirectionArrow(p[0], p[1], u, v, ctx, color);
+        drawCentredArrow(ctx, model, p, color);
     }
     if (memoryKey) previousArrows.set(memoryKey, placed);
+}
+
+/**
+ * Draw an arrowhead centred on the point p of a field line, so that arrows pointing opposite ways on
+ * neighbouring lines (e.g. either side of a wire) look level. The tip is half an arrow's length further
+ * along the line (a midpoint step along the field), so it stays on the line where that is curved.
+ */
+function drawCentredArrow(ctx, model, p, color) {
+    const step = (q, h) => {
+        const { u, v } = model.fieldAt(q[0], q[1]);
+        const f = h / (Math.hypot(u, v) || 1);
+        return [p[0] + f * u, p[1] + f * v];
+    };
+    const tip = step(step(p, ARROW_LENGTH / 4), ARROW_LENGTH / 2);
+    drawDirectionArrow(tip[0], tip[1], tip[0] - p[0], tip[1] - p[1], ctx, color);
 }
 
 function crossings(ctx, model, points, closed, gaussianSurfacePoints) {
@@ -164,7 +223,7 @@ export function drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints
         ctx.lineWidth = 1.0;
         strokePolyline(ctx, line.points, !!line.closed);
         ctx.restore();
-        candidates.push(...arrowCandidates(line.points, !!line.closed, rect));
+        candidates.push(...arrowCandidates(line, rect, model.fieldAt));
     }
     drawArrows(ctx, model, candidates, color, model.stickyArrows ? ctx.canvas : null);
     for (const line of lines) crossings(ctx, model, line.points, !!line.closed, gaussianSurfacePoints);
@@ -180,7 +239,7 @@ export function drawMagneticFieldLines2D(ctx, model, rect, gaussianSurfacePoints
         ctx.lineWidth = 1.0;
         strokePolyline(ctx, line.points, line.closed);
         ctx.restore();
-        candidates.push(...arrowCandidates(line.points, line.closed, rect));
+        candidates.push(...arrowCandidates(line, rect, model.fieldAt));
     }
     drawArrows(ctx, model, candidates, 'black');
     for (const line of lines) crossings(ctx, model, line.points, line.closed, gaussianSurfacePoints);
