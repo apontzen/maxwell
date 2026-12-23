@@ -35,12 +35,6 @@
 //   zone", e.g. where radiation has not arrived and the static fields cancel). A time-dependent
 //   field can also have closed field lines, returned with from = to = 'loop' and closed = true.
 //
-// electricFieldLinesOfFirstSource(model, s, view) -> as electricFieldLines, but only the lines attached
-//     to model.sources[0], for a model from perSourceModels(s) (fieldmodels.js) with 0 < s <= 1.
-//   - The other sources' charges are scaled by s, so they needn't have whole numbers of lines.
-//   - The lines start where they do for the source alone when s -> 0, and where electricFieldLines
-//     has them for the superposition when s = 1, and turn by the smallest possible angle in between.
-//
 // magneticFieldLines(model, view) -> Array<{ points: Array<[x, y]>, closed: boolean, level: number }>
 //   - model.kind === 'magnetostatic_wire'. Contours of model.potentialAt (= A_z) at levels
 //     k * contourStep(model) (D4), covering at least the view; closed loops have closed = true
@@ -380,36 +374,6 @@ function electricLines(model, view) {
     // the levels traced are those of psi + T.psiShift
     for (const l of lines) l.level -= T.psiShift;
     return lines;
-}
-
-export function electricFieldLinesOfFirstSource(model, s, view) {
-    const T = buildSystem(model, view);
-    const ev = new PsiEvaluator(T);
-    // At the source, the others add s * p to psi, which turns the lines as s increases. Only p modulo
-    // the line spacing matters at s = 1, so take off whole spacings (p can be many of them).
-    const { x, y } = model.sources[0];
-    let p = (T.ux * (y - T.myc) - T.uy * (x - T.mxc)) * ev.c;
-    for (let j = 1; j < T.n; j++) p += T.qs[j] * Math.atan2(y - T.ys[j], x - T.xs[j]) / TWO_PI;
-    T.psiShift -= s * Math.round(T.lpu * p / s) / T.lpu;
-
-    T.crit = stagnationPoints(T);
-    // Snap onto any stagnation point reached (by symmetry, usually), whatever the level: the levels of
-    // different sources' lines aren't related here
-    const snaps = T.crit.map(c => lazySnap(T, c, undefined, 1 / T.lpu, 0));
-    const slots = chargeSlots(T, ev, 0);
-    if (!slots) return [];
-    const sign = Math.sign(T.qs[0]);
-    const radii = Array.from(T.qs, (q, j) => q * sign < 0 ? dominanceRadius(T, j) : 0);
-    const capture = (px, py) => radii.findIndex((r, j) => r > 0 && Math.hypot(px - T.xs[j], py - T.ys[j]) < r);
-    return slots.list.map(slot => {
-        ev.copyStateFrom(slot.th);
-        const res = traceContour(T, ev, slot.x, slot.y, slot.level, sign, { capture, snaps });
-        const points = [[x, y], ...res.pts];
-        let end = 'infinity';
-        if (res.end === 'capture') { end = res.source; points.push([T.xs[end], T.ys[end]]); }
-        return sign > 0 ? { points, from: 0, to: end, level: slot.level - T.psiShift }
-            : { points: points.reverse(), from: end, to: 0, level: slot.level - T.psiShift };
-    });
 }
 
 const warned = new Set();

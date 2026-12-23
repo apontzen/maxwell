@@ -1,76 +1,21 @@
-// Tests of the animation between the fields of the separate charges and the superposed field.
+// Tests of the animation between the fields of the separate charges and the superposed field in quiver mode.
 
 import { test, expect, waitForRender, canvasPixels, countDifferentPixels, advance, checkbox, embed } from './helpers.js';
-import { makeFieldModel, LINE_CHARGE_KIND } from '../fieldmodels.js';
-import { electricFieldLines, electricFieldLinesOfFirstSource } from '../fieldlines2d.js';
-
-const W = 800, H = 400, view = { width: W, height: H };
-const model = (charges, uniform = {}) => makeFieldModel(LINE_CHARGE_KIND, {
-    charges: charges.map(([x, y, charge], id) => ({ x: x * W, y: y * H, charge, id })), ...uniform, ...view });
-
-/** The largest distance from a visible point of line a to the polyline b */
-function distance(a, b) {
-    let worst = 0;
-    for (const [x, y] of a.points) {
-        if (x < 0 || y < 0 || x > W || y > H) continue;
-        let best = Infinity;
-        for (let i = 1; i < b.points.length; i++) {
-            const [ax, ay] = b.points[i - 1], dx = b.points[i][0] - ax, dy = b.points[i][1] - ay;
-            const l2 = dx * dx + dy * dy;
-            const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-            best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
-        }
-        worst = Math.max(worst, best);
-    }
-    return worst;
-}
-const allMatch = (as, bs, tolerance) => as.every(a => bs.some(b => distance(a, b) < tolerance && distance(b, a) < tolerance));
-
-for (const [name, m] of Object.entries({
-    'unequal pair': model([[0.3, 0.5, 2], [0.7, 0.45, -1]]),
-    'equal charges (stagnation point on a line)': model([[0.35, 0.5, 1], [0.65, 0.5, 1]]),
-    'three charges': model([[0.3, 0.3, 2], [0.7, 0.4, -1], [0.45, 0.8, -3]]),
-    'uniform field': model([[0.4, 0.4, 2], [0.6, 0.6, -1]], { uniformX: 20, uniformY: 5 }),
-})) {
-    test(`each charge's lines go from its own to those of the superposed field: ${name}`, () => {
-        const total = electricFieldLines(m, view);
-        const alone = m.perSourceModels(), start = m.perSourceModels(1e-7), end = m.perSourceModels(1);
-        m.sources.forEach((c, i) => {
-            const n = 5 * Math.abs(c.charge);
-            const attached = total.filter(l => l.from === i || l.to === i);
-            const last = electricFieldLinesOfFirstSource(end[i], 1, view);
-            expect(last.length).toBe(n);
-            expect(allMatch(last, attached, 0.5) && allMatch(attached, last, 0.5), `charge ${i}, s = 1`).toBe(true);
-            // s -> 0: only near the charge, since a line may run into another charge however weak it is
-            const angles = ls => ls.map(l => {
-                const [p, q] = c.charge > 0 ? l.points : [...l.points].reverse();
-                return Math.atan2(q[1] - p[1], q[0] - p[0]);
-            });
-            const a0 = angles(electricFieldLines(alone[i], view));
-            for (const a of angles(electricFieldLinesOfFirstSource(start[i], 1e-7, view)))
-                expect(Math.min(...a0.map(b => Math.abs(Math.sin((a - b) / 2)))), `charge ${i}, s = 0`).toBeLessThan(1e-3);
-            // and in between there are as many lines
-            for (const s of [0.1, 0.37, 0.8])
-                expect(electricFieldLinesOfFirstSource(m.perSourceModels(s)[i], s, view).length).toBe(n);
-        });
-    });
-}
 
 const STATE = {
     charges: [{ x: 0.3, y: 0.5, charge: 2, id: 0 }, { x: 0.7, y: 0.5, charge: -1, id: 1 },
         { x: 0.5, y: 0.2, charge: 1, id: 2, isTestCharge: true }],
     solver: 'electrostatic_direct', showPotential: true, plotType: 'quiver', perCharge: false,
 };
-async function open(page, state) {
+async function open(page, state, otherTickboxes = []) {
     const attrs = { meme: JSON.stringify({ ...STATE, ...state }), 'percharge-checkbox': 'true' };
+    for (const k of otherTickboxes) attrs[`${k}-checkbox`] = 'true';
     await page.goto(`/tests/harness.html?attrs=${encodeURIComponent(JSON.stringify(attrs))}`);
     await waitForRender(page, 1);
 }
 const pixels = page => canvasPixels(embed(page).locator('canvas'));
 
-for (const state of [
-    { plotType: 'quiver' }, { plotType: 'fieldline' }, { plotType: 'fieldline', solver: 'magnetostatic_wire' },
-]) {
+for (const state of [{ plotType: 'quiver' }, { plotType: 'quiver', solver: 'magnetostatic_wire' }]) {
     test(`toggling "per charge" is animated (${state.solver ?? STATE.solver}, ${state.plotType})`, async ({ page }) => {
         const differs = async a => countDifferentPixels(a, await pixels(page));
         await open(page, { ...state, perCharge: true });
@@ -100,6 +45,31 @@ for (const state of [
         expect(await differs(superposed)).toBe(0);
     });
 }
+
+for (const solver of ['electrostatic_direct', 'magnetostatic_wire']) {
+    test(`field lines switch at once (${solver})`, async ({ page }) => {
+        await open(page, { solver, plotType: 'fieldline', perCharge: true });
+        const separate = await pixels(page);
+        await open(page, { solver, plotType: 'fieldline' });
+        const superposed = await pixels(page);
+        for (const expected of [separate, superposed]) {
+            await checkbox(page, 'percharge').click();
+            await advance(page, 40);
+            expect(countDifferentPixels(expected, await pixels(page))).toBe(0);
+        }
+    });
+}
+
+test('switching to field lines ends the quiver animation', async ({ page }) => {
+    await open(page, { plotType: 'fieldline', perCharge: true }, ['fieldlines']);
+    const separate = await pixels(page);
+    await open(page, {}, ['fieldlines']);
+    await checkbox(page, 'percharge').click();
+    await advance(page, 100);
+    await checkbox(page, 'fieldlines').click();
+    await advance(page, 40);
+    expect(countDifferentPixels(separate, await pixels(page))).toBe(0);
+});
 
 test('quiver: the larger arrow at each point turns into the superposed one, the smaller only fades', async ({ page }) => {
     // The arrows drawn in a frame, as their shafts, from the canvas calls
@@ -151,10 +121,10 @@ test('quiver: the larger arrow at each point turns into the superposed one, the 
 });
 
 test('perChargeAnimationMs sets the duration (0: none)', async ({ page }) => {
-    await open(page, { plotType: 'fieldline', perCharge: true });
+    await open(page, { plotType: 'quiver', perCharge: true });
     const separate = await pixels(page);
     for (const [perChargeAnimationMs, before, after] of [[0, 0, 40], [2000, 1800, 300]]) {
-        await open(page, { plotType: 'fieldline', perChargeAnimationMs });
+        await open(page, { plotType: 'quiver', perChargeAnimationMs });
         await checkbox(page, 'percharge').click();
         if (before) {
             await advance(page, before);

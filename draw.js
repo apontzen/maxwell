@@ -1,5 +1,5 @@
 import { drawPotentialContours, drawPotentialContours2D, drawElectricFieldLines2D,
-    drawMagneticFieldLines2D, drawFieldLinesPerSource2D, perChargeColor } from './fieldline.js';
+    drawMagneticFieldLines2D, drawFieldLinesPerSource2D } from './fieldline.js';
 
 export const chargeSize = 10;
 const forceScaling = 1.0/200**3;
@@ -274,6 +274,12 @@ function drawCurrents(ctx, charges, selectedCharge) {
     });
 }
 
+/** Red for a positive source, blue for a negative one, faded to black by s (0 to 1). */
+function perChargeColor(charge, s) {
+    const c = Math.round(255 * (1 - s));
+    return charge > 0 ? `rgb(${c}, 0, 0)` : `rgb(0, 0, ${c})`;
+}
+
 /**
  * The arrows of a quiver plot. In per-charge mode with s > 0, part-way to the superposed field: at each
  * point the largest arrow is a fraction s of the way to it, in direction, length and colour, while the
@@ -421,22 +427,6 @@ export function drawArrow(ctx, x, y, u, v, color='black', linewidth=1, arrowLeng
     drawArrowHead(ctx, arrowHeadX, arrowHeadY, arrowHeadLength, angle, color);
 }
 
-// The last part of the transition between per-charge and superposed field lines: nothing moves, and the
-// drawing of the superposed field replaces the (now coinciding) per-charge ones, which look slightly
-// bolder, being on top of each other, and can have their direction arrows at other places. (Quiver
-// plots don't need it: only one arrow per point is left at the end, the superposed field's.)
-const CROSSFADE = 0.15;
-
-/** The stages of that transition, from its progress p (0: per charge, 1: superposed). */
-function transitionStages(p, plotType) {
-    const motion = plotType === 'quiver' ? 1 : 1 - CROSSFADE;
-    const t = Math.min(1, p / motion), c = Math.max(0, (p - motion) / CROSSFADE);
-    return {
-        s: t * t * (3 - 2 * t),   // how far the fields and colours are to the superposed ones
-        superposedAlpha: Math.min(1, 2 * c), perChargeAlpha: Math.min(1, 2 - 2 * c),
-    };
-}
-
 /** Run drawing code with everything it draws made fainter by a factor alpha */
 function withAlpha(ctx, alpha, drawing) {
     if (alpha <= 0) return;
@@ -446,22 +436,6 @@ function withAlpha(ctx, alpha, drawing) {
     ctx.restore();
 }
 
-/** The arrows or field lines; s as for generateVectors and drawFieldLinesPerSource2D. */
-function drawFieldPlot(ctx, rect, charges, renderModel, model2D, plotType, gaussianSurfacePoints, s = 0) {
-    if (plotType === 'quiver') {
-        const vectors = generateVectors(renderModel, rect, charges, s);
-        drawQuiverPlot(ctx, vectors);
-    } else if (plotType === 'fieldline' && model2D && renderModel.perCharge) {
-        drawFieldLinesPerSource2D(ctx, model2D, rect, gaussianSurfacePoints, s);
-    } else if (plotType === 'fieldline' && model2D && !model2D.isMagnetic) {
-        drawElectricFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
-    } else if (plotType === 'fieldline' && model2D && model2D.isMagnetic) {
-        drawMagneticFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
-    } else {
-        console.error(`Cannot draw ${plotType} for solver ${renderModel.solver}`);
-    }
-}
-
 /**
  * Draw the whole scene.
  *
@@ -469,7 +443,7 @@ function drawFieldPlot(ctx, rect, charges, renderModel, model2D, plotType, gauss
  * @param options      {plotType: 'quiver'|'fieldline', showPotential, selectedCharge, forces,
  *                      dipoleMode, extraDrawInfo: {gaussianSurfacePoints}, superposition}
  *                     superposition: if renderModel.perCharge, the progress (0 to 1) of the animated
- *                      transition from the separate fields to the superposed one
+ *                      transition from the separate fields to the superposed one (quiver plots only)
  */
 export function draw(ctx, rect, charges, renderModel, { plotType, showPotential, selectedCharge, forces, dipoleMode, extraDrawInfo, superposition = 0 }) {
     ctx.clearRect(0, 0, rect.width, rect.height);
@@ -504,9 +478,7 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
     const model2D = needs2D ? renderModel.model2D : null;
 
     // Equipotentials and forces on test charges are shown only for the superposed field
-    const superposedModel = renderModel.perCharge ? { ...renderModel, perCharge: false } : renderModel;
-    const { s, superposedAlpha, perChargeAlpha } = transitionStages(superposition, plotType);
-    const inTransition = renderModel.perCharge && superposition > 0;
+    const s = superposition * superposition * (3 - 2 * superposition);   // starting and stopping smoothly
     const extrasAlpha = renderModel.perCharge ? s : 1;
 
     if (showPotential && !renderModel.isMagnetic && renderModel.info.potential) withAlpha(ctx, extrasAlpha, () => {
@@ -520,16 +492,19 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
         }
     });
 
-    if (inTransition) {
-        withAlpha(ctx, perChargeAlpha, () =>
-            drawFieldPlot(ctx, rect, charges, renderModel, model2D, plotType, gaussianSurfacePoints, s));
-        withAlpha(ctx, superposedAlpha, () =>
-            drawFieldPlot(ctx, rect, charges, superposedModel, model2D, plotType, gaussianSurfacePoints));
+    if (plotType === 'quiver') {
+        const vectors = generateVectors(renderModel, rect, charges, s);
+        drawQuiverPlot(ctx, vectors);
+    } else if (plotType === 'fieldline' && model2D && renderModel.perCharge) {
+        drawFieldLinesPerSource2D(ctx, model2D, rect, gaussianSurfacePoints);
+    } else if (plotType === 'fieldline' && model2D && !model2D.isMagnetic) {
+        drawElectricFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
+    } else if (plotType === 'fieldline' && model2D && model2D.isMagnetic) {
+        drawMagneticFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
     } else {
-        drawFieldPlot(ctx, rect, charges, renderModel, model2D, plotType, gaussianSurfacePoints);
+        console.error(`Cannot draw ${plotType} for solver ${renderModel.solver}`);
     }
-
-    withAlpha(ctx, extrasAlpha, () => drawTestChargeForces(ctx, charges, superposedModel, dipoleMode));
+    withAlpha(ctx, extrasAlpha, () => drawTestChargeForces(ctx, charges, renderModel, dipoleMode));
     drawChargesOrCurrents(ctx, charges, renderModel.isMagnetic, selectedCharge, forces, dipoleMode);
 }
 

@@ -17,9 +17,7 @@
 //                                           (first argument ignored), for draw.js's quiver code
 //   fieldPerChargeToBuffer(f, x, y, buffer) per-source contributions (2 entries per source, no
 //                                           uniform field), as compute_field_*_per_charge_direct_to_buffer
-//   perSourceModels(s = 0)    -> one model per (non-zero) source, with that source (sources[0]) at full
-//                             strength and everything else (other sources, uniform field) scaled by s:
-//                             each source alone for s = 0, the superposition for s = 1
+//   perSourceModels()         -> one model per (non-zero) source, with that source alone and no uniform field
 //   forceOn(x, y, q)          -> {u, v}  force on a test charge / test current q at (x, y)
 //   forcesOnSources()         -> [{u, v}] force on each source from the other sources (excluding the
 //                             uniform field, as the WASM compute_forces_* functions do)
@@ -112,15 +110,9 @@ export function makeFieldModel(kind, { charges, uniformX = 0, uniformY = 0, widt
                 else { buffer[2 * i] = e.u; buffer[2 * i + 1] = e.v; }
             });
         },
-        perSourceModels(s = 0) {
-            return sources.filter(c => c.charge !== 0).map(c => {
-                // (a source at the same place as another one has no field lines of its own near it: leave it out)
-                const others = s === 0 ? [] : sources
-                    .filter(o => o !== c && o.charge !== 0 && Math.hypot(o.x - c.x, o.y - c.y) > 1e-6)
-                    .map(o => ({ ...o, charge: s * o.charge }));
-                return makeFieldModel(kind, { charges: [c, ...others], uniformX: s * ux, uniformY: s * uy,
-                    width, height, linesPerUnitCharge, levelOffset });
-            });
+        perSourceModels() {
+            return sources.filter(c => c.charge !== 0).map(c =>
+                makeFieldModel(kind, { charges: [c], width, height, linesPerUnitCharge, levelOffset }));
         },
         forceOn(x, y, q) {
             const { u, v } = fieldAt(x, y);

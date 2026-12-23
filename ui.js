@@ -7,7 +7,7 @@ import { pairDipoles, dropDanglingPartners, nextChargeId } from './dipoles.js';
 const DYNAMIC_RUNTIME_SECONDS = 10;
 const DYNAMIC_RUNTIME_MS = DYNAMIC_RUNTIME_SECONDS * 1000;
 
-// Default duration of the animation between per-charge and superposed fields (state.perChargeAnimationMs)
+// Default duration of the animation between per-charge and superposed quiver plots (state.perChargeAnimationMs)
 const PER_CHARGE_ANIMATION_MS = 500;
 
 let isInitialized = false;
@@ -251,8 +251,8 @@ export async function main(params) {
         if(perChargeCheckbox !== null) {
             const from = superposition();   // (part-way, if toggled again during the animation)
             perCharge = solverSupportInfo.allowPerCharge && perChargeCheckbox.checked;
-            if(!solverSupportInfo.allowPerCharge)
-                perChargeAnimation = null;
+            if(!solverSupportInfo.allowPerCharge || plotType !== 'quiver')
+                perChargeAnimation = null;   // (field lines just switch)
             else if(event !== undefined && event.target === perChargeCheckbox)
                 perChargeAnimation = {from, start: performance.now()};
         }
