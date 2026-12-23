@@ -1,5 +1,5 @@
 import { drawPotentialContours, drawPotentialContours2D, drawElectricFieldLines2D,
-    drawMagneticFieldLines2D } from './fieldline.js';
+    drawMagneticFieldLines2D, drawFieldLinesPerSource2D } from './fieldline.js';
 
 export const chargeSize = 10;
 const forceScaling = 1.0/200**3;
@@ -449,6 +449,8 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
     if (plotType === 'quiver') {
         const vectors = generateVectors(renderModel, rect, charges);
         drawQuiverPlot(ctx, vectors);
+    } else if (plotType === 'fieldline' && model2D && renderModel.perCharge) {
+        drawFieldLinesPerSource2D(ctx, model2D, rect, gaussianSurfacePoints);
     } else if (plotType === 'fieldline' && model2D && !model2D.isMagnetic) {
         drawElectricFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
     } else if (plotType === 'fieldline' && model2D && model2D.isMagnetic) {

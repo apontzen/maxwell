@@ -17,6 +17,7 @@
 //                                           (first argument ignored), for draw.js's quiver code
 //   fieldPerChargeToBuffer(f, x, y, buffer) per-source contributions (2 entries per source, no
 //                                           uniform field), as compute_field_*_per_charge_direct_to_buffer
+//   perSourceModels()         -> one model per (non-zero) source, with that source alone and no uniform field
 //   forceOn(x, y, q)          -> {u, v}  force on a test charge / test current q at (x, y)
 //   forcesOnSources()         -> [{u, v}] force on each source from the other sources (excluding the
 //                             uniform field, as the WASM compute_forces_* functions do)
@@ -108,6 +109,10 @@ export function makeFieldModel(kind, { charges, uniformX = 0, uniformY = 0, widt
                 if (isMagnetic) { buffer[2 * i] = e.v; buffer[2 * i + 1] = -e.u; }
                 else { buffer[2 * i] = e.u; buffer[2 * i + 1] = e.v; }
             });
+        },
+        perSourceModels() {
+            return sources.filter(c => c.charge !== 0).map(c =>
+                makeFieldModel(kind, { charges: [c], width, height, linesPerUnitCharge, levelOffset }));
         },
         forceOn(x, y, q) {
             const { u, v } = fieldAt(x, y);

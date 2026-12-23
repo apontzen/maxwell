@@ -274,6 +274,36 @@ test.describe('explorer (index.html)', () => {
         });
     }
 
+    for (const solver of ['electrostatic_direct', 'electrostatic_line_charge', 'magnetostatic_moving_charge', 'magnetostatic_wire']) {
+        test(`"show per charge" overlays each charge's own field lines (${solver})`, async ({ page }) => {
+            await openExplorer(page, { ...TWO_CHARGES, solver, plotType: 'fieldline' });
+            const total = await pixels(page);
+            await page.locator('#per-charge').check();
+            await advance(page);
+            // The 3D models are drawn as their 2D counterparts, so share their reference images
+            expect(await snapshot(page)).toMatchSnapshot([`per-charge-fieldlines-${FIELDLINE_COUNTERPART[solver] ?? solver}.png`]);
+            expect(countDifferentPixels(total, await pixels(page))).toBeGreaterThan(0);
+            await page.locator('#per-charge').uncheck();
+            await advance(page);
+            expect(countDifferentPixels(total, await pixels(page))).toBe(0);
+        });
+    }
+
+    test('"show per charge" with a single charge draws the same field lines as without, in colour', async ({ page }) => {
+        const inked = async () => (await page.locator(CANVAS).evaluate(c => {
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            return Array.from({ length: d.length / 4 }, (_, i) => d[4 * i + 3]);
+        }));
+        const charges = [{ x: 0.4, y: 0.45, charge: 2, id: 0 }];
+        await openExplorer(page, { ...TWO_CHARGES, charges, solver: 'electrostatic_line_charge', plotType: 'fieldline' });
+        const before = await inked();
+        await page.locator('#per-charge').check();
+        await advance(page);
+        const after = await inked();
+        // (premultiplied alpha is rounded slightly differently for different colours)
+        expect(before.filter((a, i) => Math.abs(a - after[i]) > 3).length).toBe(0);
+    });
+
     for (const [solver3D, solver2D] of Object.entries(FIELDLINE_COUNTERPART)) {
         test(`ticking field lines visibly switches "${solver3D}" to "${solver2D}" and back`, async ({ page, context }) => {
             await context.grantPermissions(['clipboard-read', 'clipboard-write']);
