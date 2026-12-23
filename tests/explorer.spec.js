@@ -289,6 +289,29 @@ test.describe('explorer (index.html)', () => {
         });
     }
 
+    for (const solver of ['electrostatic_direct', 'electrostatic_line_charge', 'magnetostatic_moving_charge', 'magnetostatic_wire']) {
+        test(`"show per charge" arrows have the colour of their source, whatever test charges come first (${solver})`, async ({ page }) => {
+            // Red and blue pixels in the top 70% of the canvas, away from the charges themselves
+            const colours = () => page.locator(CANVAS).evaluate(c => {
+                const { width: w, height: h } = c;
+                const d = c.getContext('2d').getImageData(0, 0, w, Math.floor(h * 0.7)).data;
+                let red = 0, blue = 0;
+                for (let i = 0; i < d.length; i += 4) {
+                    if (d[i + 3] < 50) continue;   // (thin lines are partly transparent)
+                    if (d[i] > 200 && d[i + 2] < 50) red++;
+                    if (d[i + 2] > 200 && d[i] < 50) blue++;
+                }
+                return { red, blue };
+            });
+            const test1 = { x: 0.5, y: 0.9, charge: -1, id: 5, isTestCharge: true };
+            const source = { x: 0.5, y: 0.85, charge: 2, id: 0 };
+            await openExplorer(page, { ...TWO_CHARGES, solver, perCharge: true, charges: [test1, source] });
+            const { red, blue } = await colours();
+            expect(red).toBeGreaterThan(100);
+            expect(blue).toBe(0);
+        });
+    }
+
     test('"show per charge" with a single charge draws the same field lines as without, in colour', async ({ page }) => {
         const inked = async () => (await page.locator(CANVAS).evaluate(c => {
             const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;

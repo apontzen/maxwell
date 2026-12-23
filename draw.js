@@ -285,10 +285,12 @@ function generateVectors(renderModel, rect, charges) {
     
     const field = renderModel.field;
     let computeField = renderModel.fieldToBuffer;
+    // the per-charge fields are those of the sources only, in this order: test charges make no field
+    const sources = charges.filter(charge => !charge.isTestCharge);
     if(renderModel.perCharge) {
         computeField = renderModel.fieldPerChargeToBuffer;
-        buffer = new Float64Array(2*charges.length);
-        n_per_point = charges.length;
+        buffer = new Float64Array(2*sources.length);
+        n_per_point = sources.length;
     } else {
         buffer = new Float64Array(2);
         n_per_point = 1;
@@ -304,8 +306,8 @@ function generateVectors(renderModel, rect, charges) {
             })) continue;
             computeField(field, x, y, buffer);
             for (let i = 0; i < n_per_point; i++) {
-                if (n_per_point > 1) {
-                    color = charges[i].charge > 0 ? 'red' : 'blue';
+                if (renderModel.perCharge) {
+                    color = sources[i].charge > 0 ? 'red' : 'blue';
                 }
                 vectors.push({x, y, u: buffer[0+2*i], v: buffer[1+2*i], color});
             }
