@@ -101,6 +101,55 @@ for (const state of [
     });
 }
 
+test('quiver: the larger arrow at each point turns into the superposed one, the smaller only fades', async ({ page }) => {
+    // The arrows drawn in a frame, as their shafts, from the canvas calls
+    await page.addInitScript(() => {
+        const P = CanvasRenderingContext2D.prototype;
+        let from, to;
+        window.__arrows = [];
+        for (const [name, f] of Object.entries({
+            clearRect: () => { window.__arrows = []; },
+            moveTo: (c, x, y) => { from = [x, y]; },
+            lineTo: (c, x, y) => { to = [x, y]; },
+            stroke: c => window.__arrows.push({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2,
+                u: to[0] - from[0], v: to[1] - from[1], alpha: c.globalAlpha, color: c.strokeStyle }),
+        })) {
+            const original = P[name];
+            P[name] = function (...args) { if (from || name !== 'stroke') f(this, ...args); return original.apply(this, args); };
+        }
+    });
+    // three sources of different sizes; at (200, 100) none of the arrows reaches the maximum length
+    await open(page, { perCharge: true, showPotential: false, solver: 'electrostatic_line_charge', charges: [
+        { x: 0.1, y: 0.8, charge: 1, id: 0 }, { x: 0.6, y: 0.6, charge: 3, id: 1 }, { x: 0.8, y: 0.1, charge: -1, id: 2 }] });
+    const at = async () => (await page.evaluate(() => window.__arrows))
+        .filter(a => Math.abs(a.x - 200) < 1e-3 && Math.abs(a.y - 100) < 1e-3);
+    const size = a => Math.hypot(a.u, a.v);
+    const start = await at();
+    expect(start.length).toBe(3);
+    const largest = start.reduce((m, a, i) => size(a) > size(start[m]) ? i : m, 0);
+    await checkbox(page, 'percharge').click();
+    await advance(page, 250);
+    const middle = await at();
+    await advance(page, 400);
+    const [end, ...rest] = await at();
+    expect(rest).toEqual([]);
+    expect(end).toMatchObject({ alpha: 1, color: '#000000' });
+
+    expect(middle.length).toBe(3);
+    const s = (middle[largest].u - start[largest].u) / (end.u - start[largest].u);
+    expect(s).toBeGreaterThan(0.2);
+    expect(s).toBeLessThan(0.8);
+    middle.forEach((a, i) => {
+        const [u, v] = i === largest ? [start[i].u + s * (end.u - start[i].u), start[i].v + s * (end.v - start[i].v)]
+            : [start[i].u, start[i].v];
+        expect(a.u).toBeCloseTo(u, 5);
+        expect(a.v).toBeCloseTo(v, 5);
+        expect(a.alpha).toBeCloseTo(i === largest ? 1 : 1 - s, 4);
+        if (i !== largest) expect(a.color).toBe(start[i].color);
+        else expect(a.color).not.toBe(start[i].color);
+    });
+});
+
 test('perChargeAnimationMs sets the duration (0: none)', async ({ page }) => {
     await open(page, { plotType: 'fieldline', perCharge: true });
     const separate = await pixels(page);

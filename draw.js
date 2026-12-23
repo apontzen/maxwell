@@ -275,8 +275,9 @@ function drawCurrents(ctx, charges, selectedCharge) {
 }
 
 /**
- * The arrows of a quiver plot. In per-charge mode with s > 0, each source's arrows are part-way (a
- * fraction s) to the superposed field, in direction, length and colour.
+ * The arrows of a quiver plot. In per-charge mode with s > 0, part-way to the superposed field: at each
+ * point the largest arrow is a fraction s of the way to it, in direction, length and colour, while the
+ * others stay as they are but fade out.
  */
 function generateVectors(renderModel, rect, charges, s = 0) {
     const vectors = [];
@@ -299,7 +300,6 @@ function generateVectors(renderModel, rect, charges, s = 0) {
     }
 
     const total = new Float64Array(2);
-    const colors = renderModel.perCharge ? sources.map(c => perChargeColor(c.charge, s)) : [];
 
     for (let x = step; x < rect.width; x += step) {
         for (let y = step; y < rect.height; y += step) {
@@ -310,13 +310,25 @@ function generateVectors(renderModel, rect, charges, s = 0) {
                 return Math.sqrt(dx * dx + dy * dy) < step;
             })) continue;
             computeField(field, x, y, buffer);
+            let largest = -1;
             if (renderModel.perCharge && s > 0) {
+                let max = -1;
+                for (let i = 0; i < n_per_point; i++) {
+                    const size = Math.hypot(buffer[2*i], buffer[1+2*i]);
+                    // (the first of equal ones, whatever the rounding)
+                    if (size > max * (1 + 1e-9)) { max = size; largest = i; }
+                }
                 renderModel.fieldToBuffer(field, x, y, total);
-                for (let k = 0; k < buffer.length; k++) buffer[k] += s * (total[k % 2] - buffer[k]);
+                if (largest < 0) {   // no sources, only a uniform field: fade it in
+                    vectors.push({x, y, u: total[0], v: total[1], color, alpha: s});
+                } else {
+                    for (let k = 0; k < 2; k++) buffer[k+2*largest] += s * (total[k] - buffer[k+2*largest]);
+                }
             }
             for (let i = 0; i < n_per_point; i++) {
-                if (renderModel.perCharge) color = colors[i];
-                vectors.push({x, y, u: buffer[0+2*i], v: buffer[1+2*i], color});
+                if (renderModel.perCharge) color = perChargeColor(sources[i].charge, i === largest ? s : 0);
+                const alpha = largest < 0 || i === largest ? 1 : 1 - s;
+                vectors.push({x, y, u: buffer[0+2*i], v: buffer[1+2*i], color, alpha});
             }
         }
     }
@@ -326,9 +338,13 @@ function generateVectors(renderModel, rect, charges, s = 0) {
 
 function drawQuiverPlot(ctx, vectors) {
     // ctx.globalCompositeOperation = 'multiply';  // -- ideally this would be good for the 'show per charge' option but it seems slow
-    vectors.forEach(({x, y, u, v, color}) => {
+    const baseAlpha = ctx.globalAlpha;
+    vectors.forEach(({x, y, u, v, color, alpha}) => {
+        if (alpha <= 0) return;
+        ctx.globalAlpha = baseAlpha * alpha;
         drawArrow(ctx, x, y, u, v, color);
     });
+    ctx.globalAlpha = baseAlpha;
     // ctx.globalCompositeOperation = 'source-over';
 }
 
@@ -405,14 +421,16 @@ export function drawArrow(ctx, x, y, u, v, color='black', linewidth=1, arrowLeng
     drawArrowHead(ctx, arrowHeadX, arrowHeadY, arrowHeadLength, angle, color);
 }
 
-// The last part of the transition between per-charge and superposed fields: nothing moves, and the
+// The last part of the transition between per-charge and superposed field lines: nothing moves, and the
 // drawing of the superposed field replaces the (now coinciding) per-charge ones, which look slightly
-// bolder, being on top of each other, and can have their direction arrows at other places.
+// bolder, being on top of each other, and can have their direction arrows at other places. (Quiver
+// plots don't need it: only one arrow per point is left at the end, the superposed field's.)
 const CROSSFADE = 0.15;
 
 /** The stages of that transition, from its progress p (0: per charge, 1: superposed). */
-function transitionStages(p) {
-    const t = Math.min(1, p / (1 - CROSSFADE)), c = Math.max(0, (p - (1 - CROSSFADE)) / CROSSFADE);
+function transitionStages(p, plotType) {
+    const motion = plotType === 'quiver' ? 1 : 1 - CROSSFADE;
+    const t = Math.min(1, p / motion), c = Math.max(0, (p - motion) / CROSSFADE);
     return {
         s: t * t * (3 - 2 * t),   // how far the fields and colours are to the superposed ones
         superposedAlpha: Math.min(1, 2 * c), perChargeAlpha: Math.min(1, 2 - 2 * c),
@@ -487,7 +505,7 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
 
     // Equipotentials and forces on test charges are shown only for the superposed field
     const superposedModel = renderModel.perCharge ? { ...renderModel, perCharge: false } : renderModel;
-    const { s, superposedAlpha, perChargeAlpha } = transitionStages(superposition);
+    const { s, superposedAlpha, perChargeAlpha } = transitionStages(superposition, plotType);
     const inTransition = renderModel.perCharge && superposition > 0;
     const extrasAlpha = renderModel.perCharge ? s : 1;
 
