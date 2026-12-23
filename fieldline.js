@@ -170,8 +170,10 @@ const MIN_ARROW_DISTANCE_FROM_SOURCE = 16; // px (the drawn charges have radius 
  * it was in the previous frame, moved onto its line, as long as the line has moved less than
  * ARROW_STICK_DISTANCE: otherwise the midpoint of a line that is unchanged except near its far end
  * (e.g. where it leaves the canvas) slides, and arrows on still lines would jitter.
+ *
+ * `obstacles` are the drawn charges to keep clear of, if not just the model's own sources.
  */
-function drawArrows(ctx, model, candidates, color, memoryKey = null) {
+function drawArrows(ctx, model, candidates, color, { memoryKey = null, obstacles = model.sources } = {}) {
     candidates.sort((a, b) => b.weight - a.weight);
     const previous = (memoryKey && previousArrows.get(memoryKey)) || [];
     const placed = [];
@@ -182,7 +184,7 @@ function drawArrows(ctx, model, candidates, color, memoryKey = null) {
             if (near.d < ARROW_STICK_DISTANCE && (c.closed ||
                 (near.fromStart > ARROW_STICK_END_MARGIN && near.fromEnd > ARROW_STICK_END_MARGIN))) { p = near.p; break; }
         }
-        if (model.sources.some(s => Math.hypot(p[0] - s.x, p[1] - s.y) < MIN_ARROW_DISTANCE_FROM_SOURCE)) continue;
+        if (obstacles.some(s => Math.hypot(p[0] - s.x, p[1] - s.y) < MIN_ARROW_DISTANCE_FROM_SOURCE)) continue;
         if (placed.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < MIN_ARROW_SEPARATION)) continue;
         placed.push(p);
         drawCentredArrow(ctx, model, p, color);
@@ -212,9 +214,9 @@ function crossings(ctx, model, points, closed, gaussianSurfacePoints) {
     drawGaussianSurfaceCrossings(pts, gaussianSurfacePoints, model.fieldToBuffer, null, ctx);
 }
 
-/** Electric field lines of a 2D line-charge model. */
-export function drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints) {
-    const color = gaussianSurfacePoints.length > 0 ? 'grey' : 'black';
+/** Electric field lines of a 2D line-charge model. For `color` and `obstacles` see drawFieldLinesPerSource2D. */
+export function drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints,
+                                         { color = gaussianSurfacePoints.length > 0 ? 'grey' : 'black', obstacles } = {}) {
     const lines = electricFieldLines(model, { width: rect.width, height: rect.height });
     const candidates = [];
     for (const line of lines) {
@@ -225,24 +227,37 @@ export function drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints
         ctx.restore();
         candidates.push(...arrowCandidates(line, rect, model.fieldAt));
     }
-    drawArrows(ctx, model, candidates, color, model.stickyArrows ? ctx.canvas : null);
+    drawArrows(ctx, model, candidates, color, { memoryKey: model.stickyArrows ? ctx.canvas : null, obstacles });
     for (const line of lines) crossings(ctx, model, line.points, !!line.closed, gaussianSurfacePoints);
 }
 
 /** Magnetic field lines (contours of A_z) of a 2D straight-wire model. */
-export function drawMagneticFieldLines2D(ctx, model, rect, gaussianSurfacePoints) {
+export function drawMagneticFieldLines2D(ctx, model, rect, gaussianSurfacePoints, { color = 'black', obstacles } = {}) {
     const lines = magneticFieldLines(model, { width: rect.width, height: rect.height });
     const candidates = [];
     for (const line of lines) {
         ctx.save();
-        ctx.strokeStyle = 'black';
+        ctx.strokeStyle = color;
         ctx.lineWidth = 1.0;
         strokePolyline(ctx, line.points, line.closed);
         ctx.restore();
         candidates.push(...arrowCandidates(line, rect, model.fieldAt));
     }
-    drawArrows(ctx, model, candidates, 'black');
+    drawArrows(ctx, model, candidates, color, { obstacles });
     for (const line of lines) crossings(ctx, model, line.points, line.closed, gaussianSurfacePoints);
+}
+
+/**
+ * The field lines of each source of an analytic 2D model on its own, drawn over each other ("show per
+ * charge"): red for positive sources and blue for negative ones, as in the quiver plot. As there, the
+ * uniform field is left out. Arrows keep clear of all the sources, not just the one they belong to.
+ */
+export function drawFieldLinesPerSource2D(ctx, model, rect, gaussianSurfacePoints) {
+    const drawLines = model.isMagnetic ? drawMagneticFieldLines2D : drawElectricFieldLines2D;
+    for (const single of model.perSourceModels()) {
+        const color = single.sources[0].charge > 0 ? 'red' : 'blue';
+        drawLines(ctx, single, rect, gaussianSurfacePoints, { color, obstacles: model.sources });
+    }
 }
 
 /** Equipotentials of a 2D line-charge model: positive red, negative blue, zero grey. */

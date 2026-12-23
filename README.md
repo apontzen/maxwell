@@ -91,10 +91,11 @@ The state's keys:
 | `solver` | The field model, see below. |
 | `plotType` | `"quiver"` (arrows) or `"fieldline"`. |
 | `showPotential` | Draw equipotentials. |
-| `perCharge` | Show each charge's field separately (quiver mode). |
+| `perCharge` | Show each charge's field separately, overlaid: red for positive charges, blue for negative. Not available for the grid solvers. |
+| `perChargeAnimationMs` | Duration in milliseconds of the animation between the separate and superposed fields when "per charge" is toggled in quiver mode (default 500; 0 for none). Field lines switch at once. |
 | `uniformElecX`, `uniformElecY` | An external uniform field. |
 | `dipoleMode` | Treat charges with `dipoleWith` as rigid dipoles. |
-| `linesPerUnitCharge`, `fieldLineOffset` | Electric field-line density: lines per unit charge (default 5), and the offset of the drawn levels as a fraction of the line spacing (default 0.5). See HOW_IT_WORKS.md. |
+| `linesPerUnitCharge`, `fieldLineOffset` | Electric field-line density: lines per unit charge (default 5), and the offset of the drawn levels as a fraction of the line spacing (default 0.5). Can be set with any `plotType`: in quiver mode they take effect when field lines are switched on. See HOW_IT_WORKS.md. |
 
 Note that the `charges` are interpreted as currents directed through the +z axis (out of the screen) 
 in the case of magnetic field solvers.

@@ -1,5 +1,5 @@
 import { drawPotentialContours, drawPotentialContours2D, drawElectricFieldLines2D,
-    drawMagneticFieldLines2D } from './fieldline.js';
+    drawMagneticFieldLines2D, drawFieldLinesPerSource2D } from './fieldline.js';
 
 export const chargeSize = 10;
 const forceScaling = 1.0/200**3;
@@ -142,9 +142,7 @@ function drawTestChargeForces(ctx, charges, renderModel, dipoleMode) {
     charges.forEach(charge => {
         if(charge.isTestCharge) {
             let force;
-            // In per-charge mode no forces are shown (as before the field-model refactor)
-            const fieldComputationFunction = renderModel.perCharge ? () => ({u: 0, v: 0})
-                : (x, y, q) => renderModel.forceOn(x, y, q);
+            const fieldComputationFunction = (x, y, q) => renderModel.forceOn(x, y, q);
 
             force = fieldComputationFunction(charge.x, charge.y, charge.charge);
             let x = charge.x;
@@ -276,7 +274,18 @@ function drawCurrents(ctx, charges, selectedCharge) {
     });
 }
 
-function generateVectors(renderModel, rect, charges) {
+/** Red for a positive source, blue for a negative one, faded to black by s (0 to 1). */
+function perChargeColor(charge, s) {
+    const c = Math.round(255 * (1 - s));
+    return charge > 0 ? `rgb(${c}, 0, 0)` : `rgb(0, 0, ${c})`;
+}
+
+/**
+ * The arrows of a quiver plot. In per-charge mode with s > 0, part-way to the superposed field: at each
+ * point the largest arrow is a fraction s of the way to it, in direction, length and colour, while the
+ * others stay as they are but fade out.
+ */
+function generateVectors(renderModel, rect, charges, s = 0) {
     const vectors = [];
     const step = 20;
     var buffer;
@@ -285,14 +294,18 @@ function generateVectors(renderModel, rect, charges) {
     
     const field = renderModel.field;
     let computeField = renderModel.fieldToBuffer;
+    // the per-charge fields are those of the sources only, in this order: test charges make no field
+    const sources = charges.filter(charge => !charge.isTestCharge);
     if(renderModel.perCharge) {
         computeField = renderModel.fieldPerChargeToBuffer;
-        buffer = new Float64Array(2*charges.length);
-        n_per_point = charges.length;
+        buffer = new Float64Array(2*sources.length);
+        n_per_point = sources.length;
     } else {
         buffer = new Float64Array(2);
         n_per_point = 1;
     }
+
+    const total = new Float64Array(2);
 
     for (let x = step; x < rect.width; x += step) {
         for (let y = step; y < rect.height; y += step) {
@@ -303,11 +316,25 @@ function generateVectors(renderModel, rect, charges) {
                 return Math.sqrt(dx * dx + dy * dy) < step;
             })) continue;
             computeField(field, x, y, buffer);
-            for (let i = 0; i < n_per_point; i++) {
-                if (n_per_point > 1) {
-                    color = charges[i].charge > 0 ? 'red' : 'blue';
+            let largest = -1;
+            if (renderModel.perCharge && s > 0) {
+                let max = -1;
+                for (let i = 0; i < n_per_point; i++) {
+                    const size = Math.hypot(buffer[2*i], buffer[1+2*i]);
+                    // (the first of equal ones, whatever the rounding)
+                    if (size > max * (1 + 1e-9)) { max = size; largest = i; }
                 }
-                vectors.push({x, y, u: buffer[0+2*i], v: buffer[1+2*i], color});
+                renderModel.fieldToBuffer(field, x, y, total);
+                if (largest < 0) {   // no sources, only a uniform field: fade it in
+                    vectors.push({x, y, u: total[0], v: total[1], color, alpha: s});
+                } else {
+                    for (let k = 0; k < 2; k++) buffer[k+2*largest] += s * (total[k] - buffer[k+2*largest]);
+                }
+            }
+            for (let i = 0; i < n_per_point; i++) {
+                if (renderModel.perCharge) color = perChargeColor(sources[i].charge, i === largest ? s : 0);
+                const alpha = largest < 0 || i === largest ? 1 : 1 - s;
+                vectors.push({x, y, u: buffer[0+2*i], v: buffer[1+2*i], color, alpha});
             }
         }
     }
@@ -317,9 +344,13 @@ function generateVectors(renderModel, rect, charges) {
 
 function drawQuiverPlot(ctx, vectors) {
     // ctx.globalCompositeOperation = 'multiply';  // -- ideally this would be good for the 'show per charge' option but it seems slow
-    vectors.forEach(({x, y, u, v, color}) => {
+    const baseAlpha = ctx.globalAlpha;
+    vectors.forEach(({x, y, u, v, color, alpha}) => {
+        if (alpha <= 0) return;
+        ctx.globalAlpha = baseAlpha * alpha;
         drawArrow(ctx, x, y, u, v, color);
     });
+    ctx.globalAlpha = baseAlpha;
     // ctx.globalCompositeOperation = 'source-over';
 }
 
@@ -396,14 +427,25 @@ export function drawArrow(ctx, x, y, u, v, color='black', linewidth=1, arrowLeng
     drawArrowHead(ctx, arrowHeadX, arrowHeadY, arrowHeadLength, angle, color);
 }
 
+/** Run drawing code with everything it draws made fainter by a factor alpha */
+function withAlpha(ctx, alpha, drawing) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawing();
+    ctx.restore();
+}
+
 /**
  * Draw the whole scene.
  *
  * @param renderModel  from solvers.js makeRenderModel(): the (effective) field model
  * @param options      {plotType: 'quiver'|'fieldline', showPotential, selectedCharge, forces,
- *                      dipoleMode, extraDrawInfo: {gaussianSurfacePoints}}
+ *                      dipoleMode, extraDrawInfo: {gaussianSurfacePoints}, superposition}
+ *                     superposition: if renderModel.perCharge, the progress (0 to 1) of the animated
+ *                      transition from the separate fields to the superposed one (quiver plots only)
  */
-export function draw(ctx, rect, charges, renderModel, { plotType, showPotential, selectedCharge, forces, dipoleMode, extraDrawInfo }) {
+export function draw(ctx, rect, charges, renderModel, { plotType, showPotential, selectedCharge, forces, dipoleMode, extraDrawInfo, superposition = 0 }) {
     ctx.clearRect(0, 0, rect.width, rect.height);
 
     const gaussianSurfacePoints = extraDrawInfo !== undefined ? extraDrawInfo['gaussianSurfacePoints'] : [];
@@ -435,7 +477,11 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
     const needs2D = plotType === 'fieldline' || (showPotential && renderModel.info.type === '2d');
     const model2D = needs2D ? renderModel.model2D : null;
 
-    if (showPotential && !renderModel.isMagnetic && !renderModel.perCharge && renderModel.info.potential) {
+    // Equipotentials and forces on test charges are shown only for the superposed field
+    const s = superposition * superposition * (3 - 2 * superposition);   // starting and stopping smoothly
+    const extrasAlpha = renderModel.perCharge ? s : 1;
+
+    if (showPotential && !renderModel.isMagnetic && renderModel.info.potential) withAlpha(ctx, extrasAlpha, () => {
         if (model2D) {
             drawPotentialContours2D(ctx, model2D, rect);
         } else {
@@ -444,11 +490,13 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
             drawPotentialContours(field, [250., 500., 750., 1000., 1250., 1500.,], ctx, 'blue');
             drawPotentialContours(field, [-250., -500.,-750., -1000., -1250., -1500.], ctx, 'red');
         }
-    }
+    });
 
     if (plotType === 'quiver') {
-        const vectors = generateVectors(renderModel, rect, charges);
+        const vectors = generateVectors(renderModel, rect, charges, s);
         drawQuiverPlot(ctx, vectors);
+    } else if (plotType === 'fieldline' && model2D && renderModel.perCharge) {
+        drawFieldLinesPerSource2D(ctx, model2D, rect, gaussianSurfacePoints);
     } else if (plotType === 'fieldline' && model2D && !model2D.isMagnetic) {
         drawElectricFieldLines2D(ctx, model2D, rect, gaussianSurfacePoints);
     } else if (plotType === 'fieldline' && model2D && model2D.isMagnetic) {
@@ -456,8 +504,7 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
     } else {
         console.error(`Cannot draw ${plotType} for solver ${renderModel.solver}`);
     }
-
-    drawTestChargeForces(ctx, charges, renderModel, dipoleMode);
+    withAlpha(ctx, extrasAlpha, () => drawTestChargeForces(ctx, charges, renderModel, dipoleMode));
     drawChargesOrCurrents(ctx, charges, renderModel.isMagnetic, selectedCharge, forces, dipoleMode);
 }
 

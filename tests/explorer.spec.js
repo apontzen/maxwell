@@ -3,7 +3,7 @@
 
 import {
     test, expect, waitForRender, canvasPixels, countDifferentPixels, colourAt,
-    classifyColour, advance, installPausedClock,
+    classifyColour, advance, toggleMs, installPausedClock,
 } from './helpers.js';
 
 const CANVAS = '#vectorFieldCanvas';
@@ -264,15 +264,68 @@ test.describe('explorer (index.html)', () => {
             const wasChecked = await box.isChecked();
             const before = await pixels(page);
             await box.click();
-            await advance(page);
+            await advance(page, toggleMs(id));
             expect(await box.isChecked()).toBe(!wasChecked);
             expect(await snapshot(page)).toMatchSnapshot([`toggle-${id.slice(1)}-${solver}.png`]);
             expect(countDifferentPixels(before, await pixels(page))).toBeGreaterThan(0);
             await box.click();
-            await advance(page);
+            await advance(page, toggleMs(id));
             expect(countDifferentPixels(before, await pixels(page))).toBe(0);
         });
     }
+
+    for (const solver of ['electrostatic_direct', 'electrostatic_line_charge', 'magnetostatic_moving_charge', 'magnetostatic_wire']) {
+        test(`"show per charge" overlays each charge's own field lines (${solver})`, async ({ page }) => {
+            await openExplorer(page, { ...TWO_CHARGES, solver, plotType: 'fieldline' });
+            const total = await pixels(page);
+            await page.locator('#per-charge').check();
+            await advance(page, toggleMs('per-charge'));
+            // The 3D models are drawn as their 2D counterparts, so share their reference images
+            expect(await snapshot(page)).toMatchSnapshot([`per-charge-fieldlines-${FIELDLINE_COUNTERPART[solver] ?? solver}.png`]);
+            expect(countDifferentPixels(total, await pixels(page))).toBeGreaterThan(0);
+            await page.locator('#per-charge').uncheck();
+            await advance(page, toggleMs('per-charge'));
+            expect(countDifferentPixels(total, await pixels(page))).toBe(0);
+        });
+    }
+
+    for (const solver of ['electrostatic_direct', 'electrostatic_line_charge', 'magnetostatic_moving_charge', 'magnetostatic_wire']) {
+        test(`"show per charge" arrows have the colour of their source, whatever test charges come first (${solver})`, async ({ page }) => {
+            // Red and blue pixels in the top 70% of the canvas, away from the charges themselves
+            const colours = () => page.locator(CANVAS).evaluate(c => {
+                const { width: w, height: h } = c;
+                const d = c.getContext('2d').getImageData(0, 0, w, Math.floor(h * 0.7)).data;
+                let red = 0, blue = 0;
+                for (let i = 0; i < d.length; i += 4) {
+                    if (d[i + 3] < 50) continue;   // (thin lines are partly transparent)
+                    if (d[i] > 200 && d[i + 2] < 50) red++;
+                    if (d[i + 2] > 200 && d[i] < 50) blue++;
+                }
+                return { red, blue };
+            });
+            const test1 = { x: 0.5, y: 0.9, charge: -1, id: 5, isTestCharge: true };
+            const source = { x: 0.5, y: 0.85, charge: 2, id: 0 };
+            await openExplorer(page, { ...TWO_CHARGES, solver, perCharge: true, charges: [test1, source] });
+            const { red, blue } = await colours();
+            expect(red).toBeGreaterThan(100);
+            expect(blue).toBe(0);
+        });
+    }
+
+    test('"show per charge" with a single charge draws the same field lines as without, in colour', async ({ page }) => {
+        const inked = async () => (await page.locator(CANVAS).evaluate(c => {
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            return Array.from({ length: d.length / 4 }, (_, i) => d[4 * i + 3]);
+        }));
+        const charges = [{ x: 0.4, y: 0.45, charge: 2, id: 0 }];
+        await openExplorer(page, { ...TWO_CHARGES, charges, solver: 'electrostatic_line_charge', plotType: 'fieldline' });
+        const before = await inked();
+        await page.locator('#per-charge').check();
+        await advance(page, toggleMs('per-charge'));
+        const after = await inked();
+        // (premultiplied alpha is rounded slightly differently for different colours)
+        expect(before.filter((a, i) => Math.abs(a - after[i]) > 3).length).toBe(0);
+    });
 
     for (const [solver3D, solver2D] of Object.entries(FIELDLINE_COUNTERPART)) {
         test(`ticking field lines visibly switches "${solver3D}" to "${solver2D}" and back`, async ({ page, context }) => {
