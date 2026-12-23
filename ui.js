@@ -800,6 +800,29 @@ function addCheckbox(className, labelText, parentElement) {
     return {div: controlDiv, checkbox};
 }
 
+/**
+ * Put an embed's controls side by side if the page's CSS places each of them absolutely (as the lecture
+ * notes do), since they would otherwise be on top of each other. The controls go in a row in the bottom
+ * left corner, wrapping if it is narrow. Being relatively positioned there, they are still offset from
+ * the corner by the `left` and `bottom` of the page's CSS, so the first one stays where it was.
+ */
+function layOutControls(meme, controls) {
+    if(controls.length < 2 || getComputedStyle(controls[0]).position !== 'absolute') return;
+
+    const row = document.createElement('div');
+    row.className = 'meme-controls';
+    Object.assign(row.style, {
+        position: 'absolute', left: '0', bottom: '0', zIndex: '1', maxWidth: 'calc(100% - 2em)',
+        display: 'flex', flexWrap: 'wrap',
+        pointerEvents: 'none',   // the row itself must not block the canvas
+    });
+    meme.insertBefore(row, controls[0]);
+    for(const control of controls) {
+        Object.assign(control.style, { position: 'relative', pointerEvents: 'auto', whiteSpace: 'nowrap' });
+        row.appendChild(control);
+    }
+}
+
 export function embed() {
     const meme = document.createElement('meme-embed');
     window.addEventListener('load', () => {
@@ -844,6 +867,9 @@ export function embed() {
             }
 
 
+
+            layOutControls(meme, [fieldlinesControlsDiv, perChargeControlDiv, forcesControlsDiv, dipoleControlsDiv]
+                .filter(div => div !== null));
 
             const canvas = meme.appendChild(document.createElement('canvas'));
 
