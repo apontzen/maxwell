@@ -92,6 +92,7 @@ The state's keys:
 | `plotType` | `"quiver"` (arrows) or `"fieldline"`. |
 | `showPotential` | Draw equipotentials. |
 | `perCharge` | Show each charge's field separately, overlaid: red for positive charges, blue for negative. Not available for the grid solvers. |
+| `perChargeAnimationMs` | Duration in milliseconds of the animation between the separate and superposed fields when "per charge" is toggled (default 500; 0 for none). |
 | `uniformElecX`, `uniformElecY` | An external uniform field. |
 | `dipoleMode` | Treat charges with `dipoleWith` as rigid dipoles. |
 | `linesPerUnitCharge`, `fieldLineOffset` | Electric field-line density: lines per unit charge (default 5), and the offset of the drawn levels as a fraction of the line spacing (default 0.5). Can be set with any `plotType`: in quiver mode they take effect when field lines are switched on. See HOW_IT_WORKS.md. |

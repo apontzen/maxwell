@@ -359,6 +359,9 @@ export async function advance(page, ms = 100) {
     await page.clock.runFor(ms);
 }
 
+/** Fake time after which toggling a tickbox has taken full effect ('per charge' is animated for 500 ms) */
+export const toggleMs = key => /^#?per-?charge$/.test(key) ? 600 : 100;
+
 export function checkbox(page, key, index = 0) {
     return embed(page, index).locator(`.${key}-controls input[type=checkbox]`);
 }

@@ -8,7 +8,7 @@
 
 import { generate_potential_contours_at_levels } from './maxwell/out/maxwell.js';
 import { drawGaussianSurfaceCrossings } from './gaussian_surface.js';
-import { electricFieldLines, magneticFieldLines, potentialContours } from './fieldlines2d.js';
+import { electricFieldLines, electricFieldLinesOfFirstSource, magneticFieldLines, potentialContours } from './fieldlines2d.js';
 
 const ARROW_LENGTH = 8; // px
 
@@ -214,10 +214,15 @@ function crossings(ctx, model, points, closed, gaussianSurfacePoints) {
     drawGaussianSurfaceCrossings(pts, gaussianSurfacePoints, model.fieldToBuffer, null, ctx);
 }
 
-/** Electric field lines of a 2D line-charge model. For `color` and `obstacles` see drawFieldLinesPerSource2D. */
+const electricLineColor = gaussianSurfacePoints => gaussianSurfacePoints.length > 0 ? 'grey' : 'black';
+
+/**
+ * Electric field lines of a 2D line-charge model: all of them, unless `lines` are given. For `color` and
+ * `obstacles` see drawFieldLinesPerSource2D.
+ */
 export function drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints,
-                                         { color = gaussianSurfacePoints.length > 0 ? 'grey' : 'black', obstacles } = {}) {
-    const lines = electricFieldLines(model, { width: rect.width, height: rect.height });
+                                         { color = electricLineColor(gaussianSurfacePoints), obstacles, lines } = {}) {
+    lines ??= electricFieldLines(model, { width: rect.width, height: rect.height });
     const candidates = [];
     for (const line of lines) {
         ctx.save();
@@ -251,13 +256,39 @@ export function drawMagneticFieldLines2D(ctx, model, rect, gaussianSurfacePoints
  * The field lines of each source of an analytic 2D model on its own, drawn over each other ("show per
  * charge"): red for positive sources and blue for negative ones, as in the quiver plot. As there, the
  * uniform field is left out. Arrows keep clear of all the sources, not just the one they belong to.
+ *
+ * With 0 < s <= 1, part-way to the superposed field: each source's lines are those of its own field plus
+ * s times all the others, and their colours fade by s to that of the superposed field's lines. At s = 1
+ * they lie on those lines (each drawn once per source it belongs to).
  */
-export function drawFieldLinesPerSource2D(ctx, model, rect, gaussianSurfacePoints) {
-    const drawLines = model.isMagnetic ? drawMagneticFieldLines2D : drawElectricFieldLines2D;
-    for (const single of model.perSourceModels()) {
-        const color = single.sources[0].charge > 0 ? 'red' : 'blue';
-        drawLines(ctx, single, rect, gaussianSurfacePoints, { color, obstacles: model.sources });
+export function drawFieldLinesPerSource2D(ctx, model, rect, gaussianSurfacePoints, s = 0) {
+    const view = { width: rect.width, height: rect.height };
+    const faded = model.isMagnetic ? 'black' : electricLineColor(gaussianSurfacePoints);
+    for (const single of model.perSourceModels(s)) {
+        const options = { color: perChargeColor(single.sources[0].charge, s, faded), obstacles: model.sources };
+        if (model.isMagnetic) {
+            drawMagneticFieldLines2D(ctx, single, rect, gaussianSurfacePoints, options);
+        } else {
+            if (s > 0) options.lines = electricFieldLinesOfFirstSource(single, s, view);
+            drawElectricFieldLines2D(ctx, single, rect, gaussianSurfacePoints, options);
+        }
     }
+    if (s > 0 && !model.isMagnetic && (model.uniform.x !== 0 || model.uniform.y !== 0)) {
+        // the lines of the uniform field that touch no source belong to none of the above: fade them in
+        const lines = electricFieldLines(model, view).filter(l => l.from === 'infinity' && l.to === 'infinity');
+        ctx.save();
+        ctx.globalAlpha *= s;
+        drawElectricFieldLines2D(ctx, model, rect, gaussianSurfacePoints, { lines });
+        ctx.restore();
+    }
+}
+
+/** Red for a positive source, blue for a negative one, faded by s (0 to 1) to 'black' or 'grey'. */
+export function perChargeColor(charge, s = 0, faded = 'black') {
+    if (s === 0) return charge > 0 ? 'red' : 'blue';
+    const from = charge > 0 ? [255, 0, 0] : [0, 0, 255];
+    const to = faded === 'grey' ? 128 : 0;
+    return `rgb(${from.map(c => Math.round(c + s * (to - c))).join(', ')})`;
 }
 
 /** Equipotentials of a 2D line-charge model: positive red, negative blue, zero grey. */

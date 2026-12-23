@@ -3,7 +3,7 @@
 
 import {
     test, expect, waitForRender, canvasPixels, countDifferentPixels, colourAt,
-    classifyColour, advance, installPausedClock,
+    classifyColour, advance, toggleMs, installPausedClock,
 } from './helpers.js';
 
 const CANVAS = '#vectorFieldCanvas';
@@ -264,12 +264,12 @@ test.describe('explorer (index.html)', () => {
             const wasChecked = await box.isChecked();
             const before = await pixels(page);
             await box.click();
-            await advance(page);
+            await advance(page, toggleMs(id));
             expect(await box.isChecked()).toBe(!wasChecked);
             expect(await snapshot(page)).toMatchSnapshot([`toggle-${id.slice(1)}-${solver}.png`]);
             expect(countDifferentPixels(before, await pixels(page))).toBeGreaterThan(0);
             await box.click();
-            await advance(page);
+            await advance(page, toggleMs(id));
             expect(countDifferentPixels(before, await pixels(page))).toBe(0);
         });
     }
@@ -279,12 +279,12 @@ test.describe('explorer (index.html)', () => {
             await openExplorer(page, { ...TWO_CHARGES, solver, plotType: 'fieldline' });
             const total = await pixels(page);
             await page.locator('#per-charge').check();
-            await advance(page);
+            await advance(page, toggleMs('per-charge'));
             // The 3D models are drawn as their 2D counterparts, so share their reference images
             expect(await snapshot(page)).toMatchSnapshot([`per-charge-fieldlines-${FIELDLINE_COUNTERPART[solver] ?? solver}.png`]);
             expect(countDifferentPixels(total, await pixels(page))).toBeGreaterThan(0);
             await page.locator('#per-charge').uncheck();
-            await advance(page);
+            await advance(page, toggleMs('per-charge'));
             expect(countDifferentPixels(total, await pixels(page))).toBe(0);
         });
     }
@@ -321,7 +321,7 @@ test.describe('explorer (index.html)', () => {
         await openExplorer(page, { ...TWO_CHARGES, charges, solver: 'electrostatic_line_charge', plotType: 'fieldline' });
         const before = await inked();
         await page.locator('#per-charge').check();
-        await advance(page);
+        await advance(page, toggleMs('per-charge'));
         const after = await inked();
         // (premultiplied alpha is rounded slightly differently for different colours)
         expect(before.filter((a, i) => Math.abs(a - after[i]) > 3).length).toBe(0);

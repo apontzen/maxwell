@@ -16,7 +16,7 @@ import {
     test, expect, examples, expectedCheckboxes, isDynamic, isMagneticSolver, hasGaussianSurface, dipolePairs,
     grabbableCharges, sampleCharges, dragTarget, gotoExample, waitForRender, embed, canvas,
     canvasPng, canvasPixels, countDifferentPixels, colourAt, classifyColour, toPage, mouseDrag,
-    mouseDrawPath, loopAround, touchDrag, advance, checkbox, installPausedClock, DYNAMIC_RUNTIME_MS,
+    mouseDrawPath, loopAround, touchDrag, advance, toggleMs, checkbox, installPausedClock, DYNAMIC_RUNTIME_MS,
 } from './helpers.js';
 
 const PHONE_VIEWPORT = { width: 390, height: 700 };
@@ -80,7 +80,7 @@ for (const example of examples) {
                 const before = await canvasPixels(page);
 
                 await checkbox(page, cb.key).click();
-                await advance(page);
+                await advance(page, toggleMs(cb.key));
                 if (cb.checked) await expect(checkbox(page, cb.key)).not.toBeChecked();
                 else await expect(checkbox(page, cb.key)).toBeChecked();
                 expect(await canvasPng(page)).toMatchSnapshot(snap(`toggle-${cb.key}`));
@@ -89,7 +89,7 @@ for (const example of examples) {
                         'toggling should change the rendering').toBeGreaterThan(0);
 
                 await checkbox(page, cb.key).click();
-                await advance(page);
+                await advance(page, toggleMs(cb.key));
                 if (cb.checked) await expect(checkbox(page, cb.key)).toBeChecked();
                 else await expect(checkbox(page, cb.key)).not.toBeChecked();
                 // ticking the dipole tickbox pairs up free charges into dipoles (dipoles.js): then the

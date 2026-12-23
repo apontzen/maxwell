@@ -7,6 +7,9 @@ import { pairDipoles, dropDanglingPartners, nextChargeId } from './dipoles.js';
 const DYNAMIC_RUNTIME_SECONDS = 10;
 const DYNAMIC_RUNTIME_MS = DYNAMIC_RUNTIME_SECONDS * 1000;
 
+// Default duration of the animation between per-charge and superposed fields (state.perChargeAnimationMs)
+const PER_CHARGE_ANIMATION_MS = 500;
+
 let isInitialized = false;
 let isInitializing = false;
 
@@ -67,6 +70,9 @@ export async function main(params) {
 
     let showPotential = false;
     let perCharge = false;
+    let perChargeAnimationMs = null;   // null: the default, PER_CHARGE_ANIMATION_MS
+    // While the per-charge animation runs: when it started, and the superposition() at that time
+    let perChargeAnimation = null;
     let linesPerUnitCharge = null, fieldLineOffset = null;   // null: the defaults (fieldmodels.js)
     // The solver chosen by the user / stored in the JSON state (canonical name). What is actually
     // drawn uses effectiveSolver(solver, plotType): in field-line mode 3D solvers are replaced by
@@ -114,9 +120,27 @@ export async function main(params) {
         return animation_request_id !== null;
     }
 
+    /**
+     * How far the fields drawn are from separate ones per charge (0) to the superposed one (1): in
+     * between only while the animation started by toggling 'per charge' is running.
+     */
+    function superposition() {
+        const target = perCharge ? 0 : 1;
+        if(perChargeAnimation === null) return target;
+        const {from, start} = perChargeAnimation;
+        const change = (performance.now() - start) / (perChargeAnimationMs ?? PER_CHARGE_ANIMATION_MS);
+        if(!(change < Math.abs(target - from))) {   // finished (also for a duration of 0)
+            perChargeAnimation = null;
+            return target;
+        }
+        return from + Math.sign(target - from) * change;
+    }
+
     function continueAnimation() {
         if(framePending()) return;
-        if(dynamic && last_interaction_time !== null && (performance.now() - last_interaction_time) < DYNAMIC_RUNTIME_MS) {
+        if(perChargeAnimation !== null) {
+            animation_request_id = window.requestAnimationFrame(tickField);
+        } else if(dynamic && last_interaction_time !== null && (performance.now() - last_interaction_time) < DYNAMIC_RUNTIME_MS) {
             animation_request_id = window.requestAnimationFrame(tickField);
         }
     }
@@ -224,8 +248,14 @@ export async function main(params) {
         if(fieldlinesCheckbox !== null)
             plotType = fieldlinesCheckbox.checked ? 'fieldline' : 'quiver';
 
-        if(perChargeCheckbox !== null)
+        if(perChargeCheckbox !== null) {
+            const from = superposition();   // (part-way, if toggled again during the animation)
             perCharge = solverSupportInfo.allowPerCharge && perChargeCheckbox.checked;
+            if(!solverSupportInfo.allowPerCharge)
+                perChargeAnimation = null;
+            else if(event !== undefined && event.target === perChargeCheckbox)
+                perChargeAnimation = {from, start: performance.now()};
+        }
 
         if(dipoleCheckbox !== null) {
             dipoleMode = dipoleCheckbox.checked;
@@ -295,6 +325,7 @@ export async function main(params) {
             // only if set in the state loaded (otherwise the defaults in fieldmodels.js apply)
             ...(linesPerUnitCharge != null && { linesPerUnitCharge }),
             ...(fieldLineOffset != null && { fieldLineOffset }),
+            ...(perChargeAnimationMs != null && { perChargeAnimationMs }),
         });
     }
 
@@ -332,6 +363,8 @@ export async function main(params) {
             solver = canonicalSolver(state.solver);
 
             perCharge = state.perCharge;
+            perChargeAnimationMs = state.perChargeAnimationMs ?? null;
+            perChargeAnimation = null;
 
             dipoleMode = state.dipoleMode;
 
@@ -405,7 +438,7 @@ export async function main(params) {
         const performance_time_start = performance.now();
         const max_time_ms = 20.0;
 
-        while (dt > 0.0 && performance.now() - performance_time_start < max_time_ms) {
+        while (dynamic && dt > 0.0 && performance.now() - performance_time_start < max_time_ms) {
             const step = Math.min(field.stable_timestep(), dt);
             field.tick(step);
             dt -= step;
@@ -437,9 +470,10 @@ export async function main(params) {
         }
 
 
+        const superposed = superposition();
         const renderModel = makeRenderModel(effectiveSolver(solver, plotType), {
             field, charges, uniformX: uniformElecX, uniformY: uniformElecY,
-            width: rect.width, height: rect.height, perCharge,
+            width: rect.width, height: rect.height, perCharge: superposed < 1,
             fieldLines: { linesPerUnitCharge, levelOffset: fieldLineOffset },
         });
 
@@ -453,6 +487,7 @@ export async function main(params) {
 
         draw(ctx, rect, charges, renderModel, {
             plotType, showPotential, selectedCharge: null, forces, dipoleMode, extraDrawInfo,
+            superposition: superposed,
         });
 
         continueAnimation();
