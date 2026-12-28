@@ -1,5 +1,6 @@
 import { drawPotentialContours, drawPotentialContours2D, drawElectricFieldLines2D,
     drawMagneticFieldLines2D, drawFieldLinesPerSource2D } from './fieldline.js';
+import { REFERENCE_WIDTH } from './fieldmodels.js';
 
 export const chargeSize = 10;
 const forceScaling = 1.0/200**3;
@@ -44,7 +45,7 @@ export function getChargeFromPoint(charges, x, y, allowRadius, addChargeSize=tru
     return null;
 }
 
-function drawChargesOrCurrents(ctx, charges, magnetic, selectedCharge, forces, dipoleMode) {
+function drawChargesOrCurrents(ctx, charges, magnetic, selectedCharge, forces, dipoleMode, dimension) {
     const width = ctx.canvas.clientWidth;
 
     const charges_no_test_charges = charges.filter(charge => !charge.isTestCharge);
@@ -53,7 +54,7 @@ function drawChargesOrCurrents(ctx, charges, magnetic, selectedCharge, forces, d
         for (let i = 0; i < charges.length && i < forces.length; i++) {
             const charge = charges_no_test_charges[i];
             const force = forces[i];
-            drawForce(ctx, charge.x, charge.y, force);
+            drawForce(ctx, charge.x, charge.y, force, dimension);
         }
     }
     if(dipoleMode) {
@@ -83,11 +84,15 @@ function drawChargesOrCurrents(ctx, charges, magnetic, selectedCharge, forces, d
     }
 }
 
-function drawForce(ctx, x, y, force) {
+function drawForce(ctx, x, y, force, dimension) {
     // We scale the forces by the canvas size cubed. This might look weird at first, but it's because natively the forces are calculated as inverse square laws
     // in pixel space, so to make them scale down we need a canvas size squared factor; then another factor of the canvas size to scale them to the same
     // length relative to the canvas.
-    drawArrow(ctx, x, y, force.u*forceScaling*ctx.canvas.clientWidth**3, force.v*forceScaling*ctx.canvas.clientWidth**3, 'purple', 2, ctx.canvas.clientWidth/2, 20, false, 5);
+    // In the 2D models forces go as 1/r, not 1/r^2, so there is one factor fewer; it is replaced by the reference width, at which
+    // the 2D and 3D models are normalised to match.
+    const width = ctx.canvas.clientWidth;
+    const scale = forceScaling * width**2 * (dimension === 2 ? REFERENCE_WIDTH : width);
+    drawArrow(ctx, x, y, force.u*scale, force.v*scale, 'purple', 2, width/2, 20, false, 5);
 }
 
 function drawTorque(ctx, x_origin, y_origin, x_start, y_start, num_degrees) {
@@ -178,7 +183,7 @@ function drawTestChargeForces(ctx, charges, renderModel, dipoleMode) {
                 }
             }
 
-            drawForce(ctx, x, y, force);
+            drawForce(ctx, x, y, force, renderModel.dimension);
         }
     });
 }
@@ -505,7 +510,7 @@ export function draw(ctx, rect, charges, renderModel, { plotType, showPotential,
         console.error(`Cannot draw ${plotType} for solver ${renderModel.solver}`);
     }
     withAlpha(ctx, extrasAlpha, () => drawTestChargeForces(ctx, charges, renderModel, dipoleMode));
-    drawChargesOrCurrents(ctx, charges, renderModel.isMagnetic, selectedCharge, forces, dipoleMode);
+    drawChargesOrCurrents(ctx, charges, renderModel.isMagnetic, selectedCharge, forces, dipoleMode, renderModel.dimension);
 }
 
     

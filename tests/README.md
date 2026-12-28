@@ -90,6 +90,7 @@ on its own in `harness.html`, which copies the lecture site's CSS.
 | click / double-click | Embeds don't allow editing, so clicks change nothing and no properties panel appears |
 | redraw | Redrawing an unchanged state reproduces the first render exactly |
 | phone width / resize | Rendering at 390 px wide, and after resizing the window down and back up |
+| uniform field scaling | Charges that cancel a uniform field on a desktop canvas also do so at phone size and after resizing |
 
 `embed-test-page.spec.js` loads `embed_test.html` with its seven embeds and
 checks that they all initialise (they share one WebAssembly instance) and that

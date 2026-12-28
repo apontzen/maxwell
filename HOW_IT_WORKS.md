@@ -35,9 +35,14 @@ sources. Any of the models can include a uniform external field.
 
 **Normalisation.** The 3D constant is $F = 20000$. The 2D one is chosen so that a line charge and a
 point charge give the same field strength at a reference distance $r_\text{ref}$ of a quarter of the
-canvas width $W$:
+canvas width, for the canvas width $W_0 = 668$ px that the lecture notes have on a desktop browser:
 
-$$K = F / r_\text{ref}, \qquad r_\text{ref} = W/4.$$
+$$K = F / r_\text{ref}, \qquad r_\text{ref} = W_0/4.$$
+
+$K$ does not depend on the actual canvas size. Charges are placed at fixed fractions of the canvas, so
+the field of $N$ charges lined up across its height $H$ goes as $K N / H$. The uniform field is scaled
+in the same way, as $1/H$ ($1/W$ for the $y$ component), so an arrangement of charges that cancels it
+does so on any screen, and still does after the window is resized or a phone rotated.
 
 Uniform fields are the same in both. A magnetic model is the corresponding electric one rotated by
 $90^\circ$ in the plane: a wire carrying current $I$ has the field of a line charge $I$, rotated.

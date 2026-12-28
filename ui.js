@@ -349,7 +349,8 @@ export async function main(params) {
             // The below scaling looks weird but it is motivated by allowing a line
             // of a fixed number of charges to cancel out the uniform field. This
             // means the electric field needs to scale inversely with the perpendicular
-            // dimension.
+            // dimension. (It relies on the strength of a charge not depending on
+            // the canvas size: see the normalisation in fieldmodels.js.)
             if(state.uniformElecX)
                 uniformElecX = state.uniformElecX / rect.height;
             else
