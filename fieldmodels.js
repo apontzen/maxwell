@@ -41,10 +41,15 @@
 //   force on a test current I in B = (u, v):  I * (v, -u)   (as compute_one_force_magnetostatic)
 //   forces between currents: minus the equivalent electrostatic forces (as compute_forces_magnetostatic)
 //
-// Normalisation (decision D3): K = FIELD_SCALING_3D / r_ref with r_ref = width / 4, so that a
-// 2D source and a 3D point source have the same field strength at distance r_ref.
+// Normalisation (decision D3, revised): K = FIELD_SCALING_3D / r_ref with r_ref = REFERENCE_WIDTH / 4,
+// so that on a canvas of the reference width a 2D source and a 3D point source have the same field
+// strength at a quarter of the width. K must NOT depend on the actual canvas size: the field of a line
+// of N charges spanning the canvas is then proportional to N K / height, like the uniform field set by
+// ui.js, so that charges able to cancel the uniform field can do so on any screen (lecture 6). The grid
+// solvers' charges have a fixed strength too.
 
 export const FIELD_SCALING_3D = 20000.0; // must match FIELD_SCALING in maxwell/src/lib.rs
+export const REFERENCE_WIDTH = 668;       // px; the canvas in the lecture notes on a desktop browser
 export const SOFTEN = 5.0;               // px^2; must match SOFTEN in maxwell/src/lib.rs
 // Defaults for the electric field lines (see linesPerUnitCharge, levelOffset above; decision D4,
 // revised: originally 4 and 0). Configurable per embed (ui.js: state.linesPerUnitCharge,
@@ -87,7 +92,7 @@ export function makeFieldModel(kind, { charges, uniformX = 0, uniformY = 0, widt
         throw new Error(`Unknown 2D field model ${kind}`);
     const isMagnetic = kind === WIRE_KIND;
     const sources = charges.filter(c => !c.isTestCharge);
-    const K = FIELD_SCALING_3D / (width / 4);
+    const K = FIELD_SCALING_3D / (REFERENCE_WIDTH / 4);
     const ux = uniformX, uy = uniformY;
     const xc = width / 2, yc = height / 2;
 
