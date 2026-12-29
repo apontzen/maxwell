@@ -12,9 +12,9 @@ function conductor(solver, q, withCharges) {
     const charges = [];
     if (withCharges) for (let i = 0; i < 5; i++) {
         const y = 0.1 + 0.2 * i;
-        charges.push({ x: 0.15, y, charge: -q, id: 2 * i }, { x: 0.85, y, charge: q, id: 2 * i + 1 });
+        charges.push({ x: 0.05, y, charge: -q, id: 2 * i }, { x: 0.95, y, charge: q, id: 2 * i + 1 });
     }
-    const state = { charges, solver, plotType: 'quiver', uniformElecX: 3600, uniformElecY: 0 };
+    const state = { charges, solver, plotType: 'quiver', uniformElecX: 2400, uniformElecY: 0 };
     return { attributes: { meme: JSON.stringify(state) }, state };
 }
 
