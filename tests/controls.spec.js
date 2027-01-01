@@ -73,3 +73,9 @@ for (const perCharge of [false, true]) {
         expect(countDifferentPixels(dense, await pixels(page))).toBe(0);
     });
 }
+
+// Safari on iPad selects and highlights the canvas on dragging with a trackpad if this is not set
+test('the canvas cannot be selected', async ({ page }) => {
+    await open(page, {}, []);
+    await expect(embed(page).locator('canvas')).toHaveCSS('user-select', 'none');
+});

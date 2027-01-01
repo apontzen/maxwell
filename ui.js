@@ -87,6 +87,11 @@ export async function main(params) {
     let last_time = null, last_interaction_time = null;
 
 
+    // Stop the browser from selecting (and highlighting) the canvas during a drag. Calling preventDefault()
+    // on mousedown is not enough with an iPad trackpad. Safari only knows the prefixed property.
+    canvas.style.setProperty('-webkit-user-select', 'none');
+    canvas.style.setProperty('user-select', 'none');
+
     function updateSize() {
 
         // make the DOM element smaller if it's exceeding the width of the device
